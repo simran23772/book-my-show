@@ -3,17 +3,23 @@ from django.conf import settings
 from .forms import PaymentScreenshotForm
 def payment(request):
 	uploaded_url = None
+	from .models import PaymentScreenshot, EventSelection
+	import sys
 	if request.method == 'POST':
+		print('DEBUG: Payment form submitted', file=sys.stderr)
 		form = PaymentScreenshotForm(request.POST, request.FILES)
 		if form.is_valid():
-			screenshot = form.cleaned_data['screenshot']
-			upload_dir = os.path.join(settings.MEDIA_ROOT, 'payments')
-			os.makedirs(upload_dir, exist_ok=True)
-			file_path = os.path.join(upload_dir, screenshot.name)
-			with open(file_path, 'wb+') as destination:
-				for chunk in screenshot.chunks():
-					destination.write(chunk)
-			uploaded_url = settings.MEDIA_URL + 'payments/' + screenshot.name
+			print('DEBUG: Payment form is valid', file=sys.stderr)
+			event_selection = EventSelection.objects.last()
+			screenshot_file = form.cleaned_data['screenshot']
+			payment_screenshot = PaymentScreenshot.objects.create(
+				event_selection=event_selection,
+				screenshot=screenshot_file
+			)
+			print(f'DEBUG: PaymentScreenshot saved with id {payment_screenshot.id}', file=sys.stderr)
+			uploaded_url = payment_screenshot.screenshot.url
+		else:
+			print('DEBUG: Payment form is invalid', file=sys.stderr)
 	return render(request, 'payment.html', {'uploaded_url': uploaded_url})
 from django import forms
 
@@ -24,11 +30,22 @@ class LandingForm(forms.Form):
 	dob = forms.DateField(required=True, label='Date of Birth', widget=forms.DateInput(attrs={'type': 'date'}))
 
 def landing_form(request):
+	from .models import FormDetails
+	import sys
 	if request.method == 'POST':
+		print('DEBUG: Landing form submitted', file=sys.stderr)
 		form = LandingForm(request.POST)
 		if form.is_valid():
-			# You can save or process form data here
+			print('DEBUG: Landing form is valid', file=sys.stderr)
+			form_details = FormDetails.objects.create(
+				name=form.cleaned_data['name'],
+				phone=form.cleaned_data['phone'],
+				dob=form.cleaned_data['dob']
+			)
+			print(f'DEBUG: FormDetails saved with id {form_details.id}', file=sys.stderr)
 			return redirect('event_list')
+		else:
+			print('DEBUG: Landing form is invalid', file=sys.stderr)
 	else:
 		form = LandingForm()
 	return render(request, 'landing_form.html', {'form': form})
@@ -69,7 +86,11 @@ from django.http import JsonResponse
 def seat_selection(request, event_id):
 	event = get_object_or_404(Event, pk=event_id)
 	seats = event.seats.all()
+	from .models import FormDetails, EventSelection, SeatSelection
+	import sys
+	user = FormDetails.objects.last()
 	if request.method == 'POST':
+		print('DEBUG: Seat selection form submitted', file=sys.stderr)
 		# Handle AJAX request
 		if request.headers.get('x-requested-with') == 'XMLHttpRequest':
 			import json
@@ -77,26 +98,43 @@ def seat_selection(request, event_id):
 			selected_seats = data.get('selected_seats', [])
 			booked = []
 			failed = []
-			for seat_id in selected_seats:
-				try:
-					seat = Seat.objects.get(seat_number=seat_id, event=event)
-					if not seat.is_booked:
-						seat.is_booked = True
-						seat.save()
-						booked.append(seat_id)
-					else:
+			if user:
+				event_selection = EventSelection.objects.create(user=user, event=event)
+				print(f'DEBUG: EventSelection saved with id {event_selection.id}', file=sys.stderr)
+				for seat_id in selected_seats:
+					try:
+						seat = Seat.objects.get(seat_number=seat_id, event=event)
+						if not seat.is_booked:
+							seat.is_booked = True
+							seat.save()
+							seat_selection = SeatSelection.objects.create(event_selection=event_selection, seat=seat)
+							print(f'DEBUG: SeatSelection saved with id {seat_selection.id}', file=sys.stderr)
+							booked.append(seat_id)
+						else:
+							failed.append(seat_id)
+					except Seat.DoesNotExist:
 						failed.append(seat_id)
-				except Seat.DoesNotExist:
-					failed.append(seat_id)
+			else:
+				print('DEBUG: No user found for seat selection', file=sys.stderr)
+				failed.extend(selected_seats)
 			return JsonResponse({'success': True, 'booked': booked, 'failed': failed})
 		else:
 			selected_seats = request.POST.getlist('selected_seats')
-			for seat_id in selected_seats:
-				seat = Seat.objects.get(id=seat_id, event=event)
-				if not seat.is_booked:
-					seat.is_booked = True
-					seat.save()
-			return render(request, 'seat.html', {'event': event, 'seats': seats, 'success': True})
+			success = False
+			if user:
+				event_selection = EventSelection.objects.create(user=user, event=event)
+				print(f'DEBUG: EventSelection saved with id {event_selection.id}', file=sys.stderr)
+				for seat_id in selected_seats:
+					seat = Seat.objects.get(id=seat_id, event=event)
+					if not seat.is_booked:
+						seat.is_booked = True
+						seat.save()
+						seat_selection = SeatSelection.objects.create(event_selection=event_selection, seat=seat)
+						print(f'DEBUG: SeatSelection saved with id {seat_selection.id}', file=sys.stderr)
+						success = True
+			else:
+				print('DEBUG: No user found for seat selection', file=sys.stderr)
+			return render(request, 'seat.html', {'event': event, 'seats': seats, 'success': success})
 	return render(request, 'seat.html', {'event': event, 'seats': seats})
 
 

@@ -1,3 +1,7 @@
+# CSRF trusted origins for ngrok
+CSRF_TRUSTED_ORIGINS = [
+    'https://cfee772fe37d.ngrok-free.app',
+]
 """
 Django settings for bookmyshow project.
 
@@ -25,7 +29,11 @@ SECRET_KEY = 'django-insecure-zw3y**$+h^&j+i@0(-6@wew6)z%(qh=dngz83-o9(nh8n)239j
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = True
 
-ALLOWED_HOSTS = []
+# Allow ngrok public link
+ALLOWED_HOSTS = ['localhost', '127.0.0.1', 'cfee772fe37d.ngrok-free.app']
+
+# Public base URL for ngrok
+BASE_URL = 'https://cfee772fe37d.ngrok-free.app'
 
 
 # Application definition
